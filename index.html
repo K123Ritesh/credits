@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Credits 2026: your year on GitHub, as a film</title>
+<meta name="description" content="Type a GitHub username and watch your 2026 play as a film: your biggest scenes, your longest take, the hour you ship, and how much of your code AI co-wrote. Ends with a poster to share.">
+<meta name="theme-color" content="#17130E">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://k123ritesh.github.io/credits/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Credits 2026">
+<meta property="og:title" content="Roll the credits on your 2026">
+<meta property="og:description" content="Your year on GitHub as a film. Who co-wrote it: you, Claude, Copilot or Cursor?">
+<meta property="og:url" content="https://k123ritesh.github.io/credits/">
+<meta property="og:image" content="https://k123ritesh.github.io/credits/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A mustard film poster reading Directed by Me, Written with Claude">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Roll the credits on your 2026">
+<meta name="twitter:description" content="Your year on GitHub as a film. Who co-wrote it: you, Claude, Copilot or Cursor?">
+<meta name="twitter:image" content="https://k123ritesh.github.io/credits/og.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Instrument+Sans:ital,wght@0,400;0,600;1,400&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage" class="stage">
+  <section id="entry" class="entry">
+    <div class="shape shape-sun" aria-hidden="true"></div>
+    <div class="entry-body">
+      <h1 class="entry-title">Credits</h1>
+      <p class="entry-lede">Your 2026 on GitHub, as a film. Your biggest scenes, your longest take, the hour you ship, and who co-wrote it with you.</p>
+      <form id="form" class="entry-form" novalidate>
+        <label for="username" class="visually-hidden">GitHub username</label>
+        <input id="username" name="username" type="text" inputmode="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="GitHub username" maxlength="40">
+        <button id="roll" type="submit">Roll credits</button>
+      </form>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+      <p class="entry-note">Public activity only. Runs in your browser; nothing is stored on a server.</p>
+    </div>
+  </section>
+</main>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

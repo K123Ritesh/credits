@@ -1,0 +1,8 @@
+{
+  "name": "credits",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/data.test.mjs"
+  }
+}
