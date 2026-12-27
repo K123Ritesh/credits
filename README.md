@@ -1,14 +1,19 @@
-# Credits 2026
+# Before Claude, After Claude
 
-Your year on GitHub, as a film. Type a username and watch your 2026 play out scene by scene: contributions,
-longest streak, the hour you ship, how much of your code an AI co-wrote (Claude, Copilot, Cursor), what made
-the final cut, and an end-credits roll. It ends with a poster you can share.
+Your GitHub as a film in two parts. Type a username:
+
+- **Part I, Before Claude**, plays in black and white: the year before your first commit co-written with Claude.
+- **The plot twist** bursts into colour on the day Claude joined, with the message of that first commit.
+- **Part II, After Claude**, plays in colour: commits co-written with Claude, how your weekly pace changed,
+  a before-vs-after scoreboard and whether your call time moved.
+- It ends with a poster to share. Never used Claude? Part II is "coming soon".
 
 Play: https://k123ritesh.github.io/credits/
 
-- Runs entirely in the browser on public data: GitHub's REST and search APIs, plus the public
-  contributions calendar from github-contributions-api.jogruber.de. Nothing is stored on a server.
-- AI co-writing is counted from `Co-authored-by` lines in public commits on default branches.
-- Commit times use your browser's time zone.
+How it counts:
+- The split is your first public commit carrying the `noreply@anthropic.com` co-author trailer.
+- Pace uses the public contributions calendar from github-contributions-api.jogruber.de; PRs and commit
+  times use GitHub search. Commit times are shown in your browser's time zone.
+- Everything runs in the browser on public data. A fan project, not affiliated with Anthropic or GitHub.
 
 Run the tests with `npm test` (Node 20+).

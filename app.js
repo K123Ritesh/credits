@@ -1,4 +1,4 @@
-import { LOOKUP_ERROR, SITE_URL, YEAR, formatPercent, loadYear } from './data.js';
+import { LOOKUP_ERROR, SITE_URL, loadFilm, shareLine } from './data.js';
 import { buildScenes, h, playStory } from './story.js';
 import { canvasToBlob, drawPoster } from './poster.js';
 
@@ -21,13 +21,6 @@ function shareLink(login) {
   return `${SITE_URL}?u=${encodeURIComponent(login)}`;
 }
 
-function shareText(stats) {
-  const aiLine = stats.ai.total > 0 && stats.ai.lead
-    ? ` ${formatPercent(stats.ai.share)} of my commits were co-written by AI, mostly ${stats.ai.lead.name}.`
-    : ' 0% AI co-written.';
-  return `My ${YEAR} in code, as a film: "${stats.archetype.title}".${aiLine} Roll your credits:`;
-}
-
 function viewingOwn(stats) {
   return new URLSearchParams(window.location.search).get('u') === null || entry.dataset.typed === stats.login.toLowerCase();
 }
@@ -36,9 +29,9 @@ async function posterScene(stats) {
   const canvas = await drawPoster(stats);
   const blob = await canvasToBlob(canvas);
   const url = URL.createObjectURL(blob);
-  const fileName = `credits-${YEAR}-${stats.login}.png`;
+  const fileName = `before-after-claude-${stats.login}.png`;
   const link = shareLink(stats.login);
-  const text = shareText(stats);
+  const text = shareLine(stats);
 
   async function sharePoster() {
     const file = new File([blob], fileName, { type: 'image/png' });
@@ -58,9 +51,9 @@ async function posterScene(stats) {
     }
   }
 
-  const element = h('section', { class: 'scene field-ink scene-poster' },
+  const element = h('section', { class: 'scene era-ac field-electric scene-poster' },
     h('div', { class: 'scene-body' },
-      h('img', { class: 'poster', src: url, alt: `Film poster: @${stats.login} in ${stats.archetype.title}` }),
+      h('img', { class: 'poster', src: url, alt: `Poster: @${stats.login}, before and after Claude` }),
       h('div', { class: 'actions' },
         h('button', { class: 'primary', type: 'button', text: 'Share poster', onclick: sharePoster }),
         h('a', { class: 'secondary', href: url, download: fileName, text: 'Download' })),
@@ -68,7 +61,7 @@ async function posterScene(stats) {
         h('a', { href: `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(link)}`, target: '_blank', rel: 'noopener', text: 'Post on X' }),
         h('a', { href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(link)}`, target: '_blank', rel: 'noopener', text: 'LinkedIn' }),
         h('button', { type: 'button', text: viewingOwn(stats) ? 'Try another name' : 'Roll yours', onclick: () => exitToEntry(true) }))));
-  return { element };
+  return { element, duration: 0 };
 }
 
 function exitToEntry(clearName) {
@@ -94,15 +87,15 @@ async function roll(login) {
   const button = $('roll');
   const status = $('status');
   button.disabled = true;
-  status.textContent = 'Pulling your year from GitHub…';
+  status.textContent = 'Rolling the film…';
   status.classList.remove('is-error');
   try {
-    const stats = await loadYear(login);
+    const stats = await loadFilm(login);
     const poster = await posterScene(stats);
     window.history.replaceState(null, '', `?u=${encodeURIComponent(stats.login)}`);
     entry.hidden = true;
     status.textContent = '';
-    const scenes = buildScenes(stats, poster, () => story && story.next());
+    const scenes = buildScenes(stats, poster);
     story = playStory(stage, scenes, () => exitToEntry(false));
   } catch (error) {
     status.textContent = errorMessage(error);

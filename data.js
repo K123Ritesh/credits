@@ -1,44 +1,39 @@
-export const YEAR = 2026;
 export const SITE_URL = 'https://k123ritesh.github.io/credits/';
+export const HOUR_SAMPLE_MIN = 15;
 
 const API = 'https://api.github.com';
 const CONTRIB_API = 'https://github-contributions-api.jogruber.de/v4';
-const YEAR_RANGE = `${YEAR}-01-01..${YEAR}-12-31`;
-const SAMPLE_SIZE = 100;
+const CLAUDE_TRAILER = 'noreply@anthropic.com';
+const CLAUDE_EARLIEST_DAY = '2025-02-01';
+const BEFORE_WINDOW_DAYS = 365;
+const MIN_BEFORE_DAYS = 28;
+const MIN_AFTER_DAYS = 14;
+const MAX_TIMELINE_BARS = 64;
+const COMMIT_SAMPLE = 100;
+const REPO_PAGE = 100;
+const FIRST_MESSAGE_MAX = 72;
+const DAY_MS = 86_400_000;
+const DAYS_PER_WEEK = 7;
+const DAYS_PER_MONTH = 30.44;
+const SLEEP_SHIFT = 0.1;
+const NIGHT_HEAVY = 0.3;
+const LONG_STREAK = 14;
 const CACHE_MS = 3_600_000;
-const CACHE_PREFIX = 'credits:v1:';
+const CACHE_PREFIX = 'credits:v2:';
 const RATE_LIMIT_FALLBACK_MS = 60_000;
 const NIGHT_HOURS = Object.freeze([22, 23, 0, 1, 2, 3]);
-const EARLY_HOURS = Object.freeze([5, 6, 7, 8]);
-const WEEKEND_DAYS = Object.freeze([0, 6]);
-const TOP_LANGUAGES = 4;
 const USERNAME_PATTERN = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
+const MONTHS = Object.freeze(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
 
-export const WEEKDAYS = Object.freeze(['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']);
-const MONTHS = Object.freeze(['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']);
-
-export const AI_COAUTHORS = Object.freeze([
-  Object.freeze({ key: 'claude', name: 'Claude', phrase: 'Co-Authored-By: Claude' }),
-  Object.freeze({ key: 'copilot', name: 'Copilot', phrase: 'Co-authored-by: Copilot' }),
-  Object.freeze({ key: 'cursor', name: 'Cursor', phrase: 'cursoragent' }),
-]);
+export const PACE_UNIT = Object.freeze({ CONTRIBUTIONS: 'contributions', COMMITS: 'commits' });
+export const METRIC = Object.freeze({ PACE: 'pace', ACTIVE: 'active', STREAK: 'streak', PRS: 'prs', REPOS: 'repos' });
+export const WINNER = Object.freeze({ BEFORE: 'before', AFTER: 'after', TIE: 'tie' });
 
 export const LOOKUP_ERROR = Object.freeze({
   INVALID: 'invalid',
   NOT_FOUND: 'not-found',
   RATE_LIMIT: 'rate-limit',
   NETWORK: 'network',
-});
-
-export const ARCHETYPE = Object.freeze({
-  DIRECTOR: 'director',
-  NIGHT_OWL: 'night-owl',
-  MARATHON: 'marathon',
-  CLOSER: 'closer',
-  WEEKENDER: 'weekender',
-  POLYGLOT: 'polyglot',
-  EARLY_RISER: 'early-riser',
-  STEADY: 'steady',
 });
 
 export class LookupError extends Error {
@@ -76,142 +71,184 @@ async function getJson(url) {
 
 async function getContributions(login) {
   try {
-    const response = await fetch(`${CONTRIB_API}/${encodeURIComponent(login)}?y=${YEAR}`);
+    const response = await fetch(`${CONTRIB_API}/${encodeURIComponent(login)}?y=all`);
     if (!response.ok) return null;
     const body = await response.json();
-    return Array.isArray(body.contributions) ? body.contributions : null;
+    if (!Array.isArray(body.contributions)) return null;
+    return [...body.contributions].sort((a, b) => (a.date < b.date ? -1 : 1));
   } catch {
     return null;
   }
 }
 
-function searchCommitsUrl(login, phrase, perPage) {
-  const quoted = phrase ? ` "${phrase}"` : '';
-  const query = `author:${login} author-date:${YEAR_RANGE}${quoted}`;
-  return `${API}/search/commits?q=${encodeURIComponent(query)}&per_page=${perPage}`;
+function searchUrl(kind, query, params) {
+  return `${API}/search/${kind}?q=${encodeURIComponent(query)}&${params}`;
 }
 
-function searchPullsUrl(login, merged) {
-  const query = `author:${login} type:pr created:${YEAR_RANGE}${merged ? ' is:merged' : ''}`;
-  return `${API}/search/issues?q=${encodeURIComponent(query)}&per_page=1`;
+function claudeSearchUrl(login) {
+  return searchUrl('commits', `author:${login} "${CLAUDE_TRAILER}" author-date:>=${CLAUDE_EARLIEST_DAY}`, 'sort=author-date&order=asc&per_page=1');
+}
+
+function commitsUrl(login, window) {
+  return searchUrl('commits', `author:${login} author-date:${window.start}..${window.end}`, `sort=author-date&order=desc&per_page=${COMMIT_SAMPLE}`);
+}
+
+function mergedPrsUrl(login, window) {
+  return searchUrl('issues', `author:${login} type:pr is:merged created:${window.start}..${window.end}`, 'per_page=1');
+}
+
+export function dayKeyToUtc(key) {
+  const [year, month, day] = key.split('-').map(Number);
+  return Date.UTC(year, month - 1, day);
+}
+
+export function shiftDay(key, delta) {
+  return new Date(dayKeyToUtc(key) + delta * DAY_MS).toISOString().slice(0, 10);
+}
+
+export function daysBetween(from, to) {
+  return Math.round((dayKeyToUtc(to) - dayKeyToUtc(from)) / DAY_MS);
 }
 
 export function todayKey(now = new Date()) {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
-export function computeContributionStats(days, lastDay) {
-  const inYear = days.filter((day) => day.date.startsWith(`${YEAR}-`) && day.date <= lastDay);
-  let longestStreak = 0;
+const laterDay = (a, b) => (a > b ? a : b);
+const earlierDay = (a, b) => (a < b ? a : b);
+const windowLength = (window) => daysBetween(window.start, window.end) + 1;
+
+export function planWindows(firstClaudeDay, today, joinedDay) {
+  if (!firstClaudeDay) {
+    return { before: { start: laterDay(shiftDay(today, 1 - BEFORE_WINDOW_DAYS), joinedDay), end: today }, after: null, shortBefore: false };
+  }
+  const start = laterDay(shiftDay(firstClaudeDay, -BEFORE_WINDOW_DAYS), joinedDay);
+  const end = shiftDay(firstClaudeDay, -1);
+  const longEnough = start <= end && daysBetween(start, end) + 1 >= MIN_BEFORE_DAYS;
+  return { before: longEnough ? { start, end } : null, after: { start: firstClaudeDay, end: today }, shortBefore: !longEnough };
+}
+
+export function contributionStats(days, window) {
+  let total = 0;
+  let active = 0;
   let run = 0;
+  let longestStreak = 0;
   let busiestDay = null;
-  const weekdayTotals = new Array(7).fill(0);
-  for (const day of inYear) {
+  for (const day of days) {
+    if (day.date < window.start || day.date > window.end) continue;
+    total += day.count;
     if (day.count > 0) {
+      active++;
       run++;
       longestStreak = Math.max(longestStreak, run);
+      if (!busiestDay || day.count > busiestDay.count) busiestDay = { date: day.date, count: day.count };
     } else {
       run = 0;
     }
-    if (!busiestDay || day.count > busiestDay.count) busiestDay = { date: day.date, count: day.count };
-    const [year, month, date] = day.date.split('-').map(Number);
-    weekdayTotals[new Date(Date.UTC(year, month - 1, date)).getUTCDay()] += day.count;
   }
-  const total = inYear.reduce((sum, day) => sum + day.count, 0);
-  const favoriteWeekday = total > 0 ? weekdayTotals.indexOf(Math.max(...weekdayTotals)) : null;
-  return {
-    total,
-    activeDays: inYear.filter((day) => day.count > 0).length,
-    longestStreak,
-    busiestDay: busiestDay && busiestDay.count > 0 ? busiestDay : null,
-    favoriteWeekday,
-    days: inYear.map((day) => ({ date: day.date, count: day.count, level: day.level })),
-  };
+  const length = windowLength(window);
+  return { total, perWeek: (total / length) * DAYS_PER_WEEK, activeShare: active / length, longestStreak, busiestDay };
 }
 
-export function timeHistograms(isoDates) {
+export function timelineBucketDays(totalDays) {
+  return Math.max(DAYS_PER_WEEK, Math.ceil(totalDays / MAX_TIMELINE_BARS));
+}
+
+export function bucketSeries(days, window, bucketDays) {
+  const length = windowLength(window);
+  const sums = new Array(Math.ceil(length / bucketDays)).fill(0);
+  for (const day of days) {
+    if (day.date < window.start || day.date > window.end) continue;
+    sums[Math.floor(daysBetween(window.start, day.date) / bucketDays)] += day.count;
+  }
+  return sums.map((sum, index) => sum / Math.min(bucketDays, length - index * bucketDays));
+}
+
+export function hourStats(isoDates) {
   const hours = new Array(24).fill(0);
-  const weekdays = new Array(7).fill(0);
+  let sampleSize = 0;
   for (const iso of isoDates) {
     const date = new Date(iso);
     if (Number.isNaN(date.getTime())) continue;
     hours[date.getHours()]++;
-    weekdays[date.getDay()]++;
+    sampleSize++;
   }
-  return { hours, weekdays, size: isoDates.length };
-}
-
-function share(part, whole) {
-  return whole > 0 ? part / whole : 0;
-}
-
-export function rhythm(histograms) {
-  const { hours, weekdays, size } = histograms;
-  const sum = (list, picks) => picks.reduce((total, index) => total + list[index], 0);
-  const peakHour = size > 0 ? hours.indexOf(Math.max(...hours)) : null;
+  const night = NIGHT_HOURS.reduce((sum, hour) => sum + hours[hour], 0);
   return {
-    peakHour,
-    nightShare: share(sum(hours, NIGHT_HOURS), size),
-    earlyShare: share(sum(hours, EARLY_HOURS), size),
-    weekendShare: share(sum(weekdays, WEEKEND_DAYS), size),
+    hours,
+    sampleSize,
+    peakHour: sampleSize > 0 ? hours.indexOf(Math.max(...hours)) : null,
+    nightShare: sampleSize > 0 ? night / sampleSize : 0,
   };
 }
 
-export function summarizeRepos(repos) {
-  const owned = repos.filter((repo) => !repo.fork);
-  const activeThisYear = owned.filter((repo) => (repo.pushed_at || '').startsWith(`${YEAR}-`));
-  const languageCounts = new Map();
-  for (const repo of activeThisYear) {
-    if (repo.language) languageCounts.set(repo.language, (languageCounts.get(repo.language) || 0) + 1);
-  }
-  const languages = [...languageCounts.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .slice(0, TOP_LANGUAGES)
-    .map(([name, count]) => ({ name, count }));
-  const top = [...activeThisYear].sort((a, b) => b.stargazers_count - a.stargazers_count)[0];
+export function reposCreated(repos, window) {
+  const createdDays = repos.map((repo) => (repo.created_at || '').slice(0, 10)).filter(Boolean);
+  const oldest = createdDays.reduce((min, day) => (day < min ? day : min), '9999-12-31');
+  const complete = repos.length < REPO_PAGE || oldest <= window.start;
+  if (!complete) return null;
+  const created = repos.filter((repo) => {
+    const day = (repo.created_at || '').slice(0, 10);
+    return !repo.fork && day >= window.start && day <= window.end;
+  }).length;
+  return { created, perMonth: (created / windowLength(window)) * DAYS_PER_MONTH };
+}
+
+function partStats(window, days, commits, mergedPrs, repos) {
+  const length = windowLength(window);
   return {
-    created: owned.filter((repo) => (repo.created_at || '').startsWith(`${YEAR}-`)).length,
-    stars: owned.reduce((sum, repo) => sum + (repo.stargazers_count || 0), 0),
-    languages,
-    languageTotal: languageCounts.size,
-    top: top && top.stargazers_count > 0 ? { name: top.name, stars: top.stargazers_count } : null,
+    start: window.start,
+    end: window.end,
+    length,
+    contributions: days ? contributionStats(days, window) : null,
+    commits: {
+      total: commits.total_count,
+      perWeek: (commits.total_count / length) * DAYS_PER_WEEK,
+      ...hourStats(commits.items.map((item) => item.commit.author.date)),
+    },
+    prs: { merged: mergedPrs.total_count, perMonth: (mergedPrs.total_count / length) * DAYS_PER_MONTH },
+    repos: reposCreated(repos, window),
   };
 }
 
-export function summarizeAi(commitTotal, counts) {
-  const byCoauthor = AI_COAUTHORS.map((coauthor) => ({ ...coauthor, count: counts[coauthor.key] || 0 }))
-    .sort((a, b) => b.count - a.count);
-  const total = Math.min(commitTotal, byCoauthor.reduce((sum, coauthor) => sum + coauthor.count, 0));
-  return { byCoauthor, total, share: share(total, commitTotal), lead: byCoauthor[0].count > 0 ? byCoauthor[0] : null };
+export function pace(part, unit) {
+  return unit === PACE_UNIT.CONTRIBUTIONS ? part.contributions.perWeek : part.commits.perWeek;
 }
 
-export function pickArchetype(stats) {
-  const { ai, rhythm: beat, contributions, prs, repos } = stats;
-  const streak = contributions ? contributions.longestStreak : 0;
-  const sampleOk = stats.commits.sampleSize >= 20;
-  if (ai.share >= 0.3 && ai.lead) {
-    return { key: ARCHETYPE.DIRECTOR, title: `Directed by Me, Written with ${ai.lead.name}`, genre: 'a buddy film' };
-  }
-  if (sampleOk && beat.nightShare >= 0.35) return { key: ARCHETYPE.NIGHT_OWL, title: 'Commits After Midnight', genre: 'a noir' };
-  if (streak >= 30) return { key: ARCHETYPE.MARATHON, title: `${streak} Days Without a Break`, genre: 'an epic' };
-  if (prs.merged >= 100) return { key: ARCHETYPE.CLOSER, title: `${prs.merged} Merges`, genre: 'a heist' };
-  if (sampleOk && beat.weekendShare >= 0.35) return { key: ARCHETYPE.WEEKENDER, title: 'Saturday Shipping', genre: 'an indie' };
-  if (repos.languageTotal >= 5) return { key: ARCHETYPE.POLYGLOT, title: `${repos.languageTotal} Languages Deep`, genre: 'an anthology' };
-  if (sampleOk && beat.earlyShare >= 0.25) return { key: ARCHETYPE.EARLY_RISER, title: 'Before the Standup', genre: 'a sunrise drama' };
-  return { key: ARCHETYPE.STEADY, title: 'One Commit at a Time', genre: 'a slow-burn drama' };
+export function paceMultiplier(before, after, unit) {
+  if (!before || !after || after.length < MIN_AFTER_DAYS) return null;
+  const old = pace(before, unit);
+  return old > 0 ? pace(after, unit) / old : null;
 }
 
 export function formatNumber(value) {
   return new Intl.NumberFormat('en-US').format(value);
 }
 
+export function formatInteger(value) {
+  return formatNumber(Math.round(value));
+}
+
 export function formatPercent(value) {
   return `${Math.round(value * 100)}%`;
 }
 
-export function formatDayKey(dayKey) {
-  const [, month, day] = dayKey.split('-').map(Number);
-  return `${day} ${MONTHS[month - 1]}`;
+export function formatRate(value) {
+  return value >= 10 ? formatInteger(value) : String(Math.round(value * 10) / 10);
+}
+
+export function formatMultiplier(value) {
+  return `${value >= 10 ? formatInteger(value) : (Math.round(value * 10) / 10).toFixed(1)}×`;
+}
+
+export function formatDay(key) {
+  const [year, month, day] = key.split('-').map(Number);
+  return `${day} ${MONTHS[month - 1]} ${year}`;
+}
+
+export function formatMonth(key) {
+  const [year, month] = key.split('-').map(Number);
+  return `${MONTHS[month - 1]} ${year}`;
 }
 
 export function formatHour(hour) {
@@ -220,30 +257,97 @@ export function formatHour(hour) {
   return `${twelve} ${suffix}`;
 }
 
-export function buildCredits(stats) {
-  const credits = [{ role: 'Written and directed by', name: `@${stats.login}` }];
-  for (const coauthor of stats.ai.byCoauthor) {
-    if (coauthor.count > 0) {
-      credits.push({ role: 'Co-written by', name: `${coauthor.name}, ${formatNumber(coauthor.count)} commits` });
-    }
+const numericValue = (text) => Number.parseFloat(text.replace(/,/g, ''));
+
+function winnerOf(before, after) {
+  if (before === after) return WINNER.TIE;
+  return numericValue(after) > numericValue(before) ? WINNER.AFTER : WINNER.BEFORE;
+}
+
+export function buildMatchup(before, after, unit) {
+  const both = (pick) => pick(before) !== null && pick(after) !== null;
+  const rows = [
+    { key: METRIC.PACE, label: `${unit[0].toUpperCase()}${unit.slice(1)} a week`, pick: (part) => pace(part, unit), format: formatRate },
+    both((part) => part.contributions) && { key: METRIC.ACTIVE, label: 'Days you showed up', pick: (part) => part.contributions.activeShare, format: formatPercent },
+    both((part) => part.contributions) && { key: METRIC.STREAK, label: 'Longest streak, days', pick: (part) => part.contributions.longestStreak, format: formatNumber },
+    { key: METRIC.PRS, label: 'PRs merged a month', pick: (part) => part.prs.perMonth, format: formatRate },
+    both((part) => part.repos) && { key: METRIC.REPOS, label: 'New repos a month', pick: (part) => part.repos.perMonth, format: formatRate },
+  ].filter(Boolean);
+  return rows.map((row) => {
+    const beforeText = row.format(row.pick(before));
+    const afterText = row.format(row.pick(after));
+    return { key: row.key, label: row.label, before: beforeText, after: afterText, winner: winnerOf(beforeText, afterText) };
+  });
+}
+
+export function matchupCaption(rows) {
+  if (!rows.length) return null;
+  const after = rows.filter((row) => row.winner === WINNER.AFTER).length;
+  const before = rows.filter((row) => row.winner === WINNER.BEFORE).length;
+  if (after > before) return `After Claude wins ${after} of ${rows.length}.`;
+  if (before > after) return `The original wins ${before} of ${rows.length}. Classic sequel.`;
+  return 'A draw. Both cuts are good.';
+}
+
+export function partOneCaption(before) {
+  if (before.commits.sampleSize >= HOUR_SAMPLE_MIN && before.commits.nightShare >= NIGHT_HEAVY) {
+    return 'Mostly after dark. The coffee worked overtime.';
   }
-  if (stats.contributions) {
-    credits.push({ role: 'Shot over', name: `${formatNumber(stats.contributions.activeDays)} days` });
-    if (stats.contributions.longestStreak > 1) {
-      credits.push({ role: 'Longest take', name: `${stats.contributions.longestStreak} days in a row` });
-    }
-    if (stats.contributions.busiestDay) {
-      credits.push({ role: 'Biggest day on set', name: formatDayKey(stats.contributions.busiestDay.date) });
-    }
+  const streak = before.contributions ? before.contributions.longestStreak : 0;
+  if (streak >= LONG_STREAK) return `${streak} days in a row, all by hand.`;
+  return 'Every line typed by hand.';
+}
+
+export function paceCaption(multiplier) {
+  if (multiplier === null) return null;
+  if (multiplier >= 3) return 'Same hero. Way more plot.';
+  if (multiplier >= 1.5) return 'The sequel is bigger. Sequels usually are.';
+  if (multiplier >= 1) return 'Same pace, now with a co-star.';
+  return 'Fewer scenes, better takes. Critics call that taste.';
+}
+
+export function sleepCaption(before, after) {
+  if (!before || !after) return null;
+  const old = before.commits;
+  const now = after.commits;
+  if (old.sampleSize < HOUR_SAMPLE_MIN || now.sampleSize < HOUR_SAMPLE_MIN) return null;
+  if (now.nightShare - old.nightShare >= SLEEP_SHIFT) return 'Claude has been keeping you up.';
+  if (old.nightShare - now.nightShare >= SLEEP_SHIFT) return 'Claude fixed your sleep schedule.';
+  if (now.peakHour === old.peakHour) return `Same call time, ${formatHour(now.peakHour)}. Some things never change.`;
+  return 'New call time. Same coffee.';
+}
+
+export function shareLine(stats) {
+  const { before, after, unit, claude } = stats;
+  if (before && after && stats.multiplier !== null) {
+    return `Before Claude: ${formatRate(pace(before, unit))} ${unit} a week. After Claude: ${formatRate(pace(after, unit))}. My GitHub as a film in two parts:`;
   }
-  if (stats.rhythm.peakHour !== null) credits.push({ role: 'Most scenes filmed at', name: formatHour(stats.rhythm.peakHour) });
-  if (stats.repos.languages.length) {
-    credits.push({ role: 'Languages', name: stats.repos.languages.map((language) => language.name).join(', ') });
+  if (after && claude) {
+    return `${formatNumber(claude.total)} commits co-written with Claude since ${formatDay(claude.day)}. My GitHub as a film in two parts:`;
   }
-  if (stats.prs.merged > 0) credits.push({ role: 'Pull requests merged', name: formatNumber(stats.prs.merged) });
-  if (stats.repos.top) credits.push({ role: 'Box office hit', name: `${stats.repos.top.name}, ${formatNumber(stats.repos.top.stars)} stars` });
-  credits.push({ role: 'Filmed on location', name: 'GitHub' });
-  return credits;
+  return `My GitHub is still in Part I: Before Claude. ${formatRate(pace(before, unit))} ${unit} a week, every line by hand. Watch yours:`;
+}
+
+function firstClaudeCommit(result) {
+  const item = result.items && result.items[0];
+  if (!item) return null;
+  const firstLine = item.commit.message.split('\n')[0].trim();
+  return {
+    day: item.commit.author.date.slice(0, 10),
+    message: firstLine.length > FIRST_MESSAGE_MAX ? `${firstLine.slice(0, FIRST_MESSAGE_MAX - 1)}…` : firstLine,
+    repo: item.repository.name,
+    total: result.total_count,
+  };
+}
+
+export function buildTimeline(days, before, after) {
+  const parts = [before, after].filter(Boolean);
+  if (!days || !parts.length) return null;
+  const bucketDays = timelineBucketDays(parts.reduce((sum, part) => sum + part.length, 0));
+  return {
+    before: before ? bucketSeries(days, before, bucketDays) : [],
+    after: after ? bucketSeries(days, after, bucketDays) : [],
+  };
 }
 
 function readCache(login) {
@@ -264,7 +368,7 @@ function writeCache(login, stats) {
   }
 }
 
-export async function loadYear(rawLogin) {
+export async function loadFilm(rawLogin) {
   const login = rawLogin.trim().replace(/^@/, '');
   if (!isValidUsername(login)) {
     throw new LookupError(LOOKUP_ERROR.INVALID, 'GitHub usernames use letters, numbers and single hyphens.');
@@ -273,29 +377,43 @@ export async function loadYear(rawLogin) {
   if (cached) return cached;
   const user = await getJson(`${API}/users/${encodeURIComponent(login)}`);
   const canonical = user.login;
-  const [repos, days, commits, prsOpened, prsMerged, ...aiResults] = await Promise.all([
-    getJson(`${API}/users/${encodeURIComponent(canonical)}/repos?per_page=100&sort=pushed`),
+  const [claudeResult, days, repos] = await Promise.all([
+    getJson(claudeSearchUrl(canonical)),
     getContributions(canonical),
-    getJson(searchCommitsUrl(canonical, '', SAMPLE_SIZE)),
-    getJson(searchPullsUrl(canonical, false)),
-    getJson(searchPullsUrl(canonical, true)),
-    ...AI_COAUTHORS.map((coauthor) => getJson(searchCommitsUrl(canonical, coauthor.phrase, 1))),
+    getJson(`${API}/users/${encodeURIComponent(canonical)}/repos?per_page=${REPO_PAGE}&sort=created&direction=desc`),
   ]);
-  const histograms = timeHistograms(commits.items.map((item) => item.commit.author.date));
-  const aiCounts = Object.fromEntries(AI_COAUTHORS.map((coauthor, index) => [coauthor.key, aiResults[index].total_count]));
+  const today = todayKey();
+  const joinedDay = (user.created_at || CLAUDE_EARLIEST_DAY).slice(0, 10);
+  const claude = firstClaudeCommit(claudeResult);
+  if (claude) claude.day = earlierDay(claude.day, today);
+  const plan = planWindows(claude ? claude.day : null, today, joinedDay);
+  const windows = [plan.before, plan.after];
+  const fetched = await Promise.all(windows.map((window) => (window
+    ? Promise.all([getJson(commitsUrl(canonical, window)), getJson(mergedPrsUrl(canonical, window))])
+    : null)));
+  const [before, after] = windows.map((window, index) => (window ? partStats(window, days, ...fetched[index], repos) : null));
+  const unit = days ? PACE_UNIT.CONTRIBUTIONS : PACE_UNIT.COMMITS;
+  const multiplier = paceMultiplier(before, after, unit);
+  const matchup = before && after ? buildMatchup(before, after, unit) : [];
   const stats = {
     login: canonical,
-    name: user.name || canonical,
     avatarUrl: user.avatar_url,
-    contributions: days ? computeContributionStats(days, todayKey()) : null,
-    commits: { total: commits.total_count, sampleSize: histograms.size, hours: histograms.hours },
-    rhythm: rhythm(histograms),
-    ai: summarizeAi(commits.total_count, aiCounts),
-    prs: { opened: prsOpened.total_count, merged: prsMerged.total_count },
-    repos: summarizeRepos(repos),
+    unit,
+    claude,
+    shortBeforeDays: plan.shortBefore ? Math.max(0, daysBetween(joinedDay, claude.day)) : null,
+    before,
+    after,
+    multiplier,
+    claudeShare: claude && after && after.commits.total > 0 ? Math.min(1, claude.total / after.commits.total) : null,
+    matchup,
+    timeline: buildTimeline(days, before, after),
+    captions: {
+      partOne: before ? partOneCaption(before) : null,
+      pace: paceCaption(multiplier),
+      matchup: matchupCaption(matchup),
+      sleep: sleepCaption(before, after),
+    },
   };
-  stats.archetype = pickArchetype(stats);
-  stats.credits = buildCredits(stats);
   writeCache(canonical, stats);
   return stats;
 }

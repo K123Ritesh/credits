@@ -1,9 +1,37 @@
-import { WEEKDAYS, YEAR, formatDayKey, formatHour, formatNumber, formatPercent } from './data.js';
+import {
+  HOUR_SAMPLE_MIN,
+  WINNER,
+  formatDay,
+  formatHour,
+  formatInteger,
+  formatMonth,
+  formatMultiplier,
+  formatNumber,
+  formatPercent,
+  formatRate,
+  pace,
+} from './data.js';
+import { confetti } from './confetti.js';
 
 const COUNT_UP_MS = 1300;
-const CREDIT_ROLL_PX_PER_SECOND = 46;
-const FIELD = Object.freeze({ INK: 'ink', MUSTARD: 'mustard', COBALT: 'cobalt', TEAL: 'teal', BONE: 'bone', TOMATO: 'tomato' });
-const SHAPE = Object.freeze({ SUN: 'sun', BAR: 'bar', HALF: 'half', RING: 'ring', NONE: 'none' });
+const DEFAULT_SCENE_MS = 6000;
+const HOLD_MS = 220;
+const MIN_RESUME_MS = 500;
+const BACK_ZONE = 0.3;
+const TWIST_BURST_MS = 1700;
+const BIG_LEAP = 1.5;
+const SCENE_MS = Object.freeze({
+  OPENING: 4600,
+  TITLE: 4200,
+  STATS: 6800,
+  TWIST: 7600,
+  SOON: 6200,
+  CO_STAR: 6000,
+  MULTIPLIER: 6200,
+  MATCHUP: 7800,
+  SLEEP: 6200,
+});
+const FIELD = Object.freeze({ SUNFLOWER: 'sunflower', PINK: 'pink', ELECTRIC: 'electric', MINT: 'mint', TOMATO: 'tomato' });
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 export function h(tag, props = {}, ...children) {
@@ -27,7 +55,7 @@ function svg(tag, attrs) {
   return element;
 }
 
-function countUp(element, target, format = formatNumber) {
+function countUp(element, target, format) {
   if (reducedMotion.matches || target <= 0) {
     element.textContent = format(target);
     return;
@@ -35,187 +63,248 @@ function countUp(element, target, format = formatNumber) {
   const start = performance.now();
   const tick = (now) => {
     const progress = Math.min(1, (now - start) / COUNT_UP_MS);
-    const eased = 1 - Math.pow(1 - progress, 3);
-    element.textContent = format(Math.round(target * eased));
+    element.textContent = format(target * (1 - Math.pow(1 - progress, 3)));
     if (progress < 1) window.requestAnimationFrame(tick);
   };
   window.requestAnimationFrame(tick);
 }
 
-function scene(field, shape, ...children) {
-  return h('section', { class: `scene field-${field}`, 'data-shape': shape },
-    shape === SHAPE.NONE ? null : h('div', { class: `shape shape-${shape}`, 'aria-hidden': 'true' }),
-    h('div', { class: 'scene-body' }, ...children));
+const grain = () => h('div', { class: 'grain', 'aria-hidden': 'true' });
+const frame = () => h('div', { class: 'frame', 'aria-hidden': 'true' });
+
+function silentScene(className, ...children) {
+  return h('section', { class: `scene era-bc ${className}` }, frame(), h('div', { class: 'scene-body' }, ...children), grain());
+}
+
+function colorScene(field, className, ...children) {
+  return h('section', { class: `scene era-ac field-${field} ${className}` }, h('div', { class: 'scene-body' }, ...children));
+}
+
+function timeline(series, label) {
+  const values = [...series.before, ...series.after];
+  const max = Math.max(...values, Number.EPSILON);
+  const bar = (value, className) => h('span', { class: className, style: `--v:${(value / max).toFixed(3)}` });
+  return h('div', { class: 'timeline', role: 'img', 'aria-label': label },
+    series.before.map((value) => bar(value, 'tl-bar is-before')),
+    series.after.map((value, index) => (index === 0
+      ? h('span', { class: 'tl-bar is-after is-first', style: `--v:${(value / max).toFixed(3)}`, 'data-label': 'Claude joins' })
+      : bar(value, 'tl-bar is-after'))));
 }
 
 function openingScene(stats) {
-  const body = scene(FIELD.INK, SHAPE.RING,
-    h('img', { class: 'avatar', src: stats.avatarUrl, alt: '', width: '96', height: '96' }),
-    h('p', { class: 'kicker', text: `@${stats.login} presents` }),
-    h('p', { class: 'title-card', text: 'A year in code' }),
-    h('p', { class: 'big year', text: String(YEAR) }),
-    h('p', { class: 'hint', text: 'Tap to continue' }));
-  return { element: body, opening: true };
+  const element = h('section', { class: 'scene scene-opening' },
+    h('div', { class: 'opening-half opening-bc era-bc' },
+      h('p', { class: 'opening-presents', text: `@${stats.login} presents` }),
+      h('p', { class: 'opening-part', text: 'Part I' }),
+      h('p', { class: 'opening-era', text: 'Before Claude' }),
+      grain()),
+    h('div', { class: 'opening-half opening-ac' },
+      h('p', { class: 'opening-part', text: 'Part II' }),
+      h('p', { class: 'opening-era', text: 'After Claude' }),
+      h('p', { class: 'opening-tagline', text: stats.after ? 'A film in two parts' : 'A film in two parts. One is still filming.' })),
+    h('img', { class: 'avatar', src: stats.avatarUrl, alt: '', width: '104', height: '104' }));
+  return { element, duration: SCENE_MS.OPENING };
 }
 
-function heatmap(days) {
-  const grid = h('div', { class: 'heatmap', role: 'img', 'aria-label': `Contribution calendar for ${YEAR}` });
-  if (!days.length) return grid;
-  const [year, month, date] = days[0].date.split('-').map(Number);
-  const offset = new Date(Date.UTC(year, month - 1, date)).getUTCDay();
-  for (let i = 0; i < offset; i++) grid.append(h('span', { class: 'cell is-empty' }));
-  days.forEach((day, index) => {
-    grid.append(h('span', { class: 'cell', 'data-level': String(Math.min(4, day.level || 0)), style: `--i:${Math.floor((index + offset) / 7)}` }));
-  });
-  return grid;
-}
-
-function contributionsScene(stats) {
-  const { contributions } = stats;
-  if (!contributions) return null;
-  const number = h('p', { class: 'big', text: '0' });
-  const element = scene(FIELD.MUSTARD, SHAPE.NONE,
-    h('p', { class: 'kicker', text: 'Scenes shot this year' }),
-    number,
-    h('p', { class: 'lede', text: `contributions across ${formatNumber(contributions.activeDays)} days` }),
-    heatmap(contributions.days));
-  return { element, enter: () => countUp(number, contributions.total) };
-}
-
-function streakScene(stats) {
-  const { contributions } = stats;
-  if (!contributions || contributions.longestStreak < 1) return null;
-  const number = h('p', { class: 'big', text: '0' });
-  const lines = [];
-  if (contributions.busiestDay) {
-    lines.push(h('li', { text: `Biggest day: ${formatDayKey(contributions.busiestDay.date)}, ${formatNumber(contributions.busiestDay.count)} contributions` }));
+function partOneTitleScene(stats) {
+  const { before, after } = stats;
+  if (!before) {
+    return {
+      element: silentScene('scene-title',
+        h('p', { class: 'silent-kicker', text: 'Part I' }),
+        h('p', { class: 'intertitle', text: 'Before Claude' }),
+        h('p', { class: 'silent-line', text: `It lasted ${formatNumber(stats.shortBeforeDays)} days.` }),
+        h('p', { class: 'silent-aside', text: 'You met Claude almost as soon as you joined GitHub.' })),
+      duration: SCENE_MS.TITLE,
+    };
   }
-  if (contributions.favoriteWeekday !== null) lines.push(h('li', { text: `Favourite day to shoot: ${WEEKDAYS[contributions.favoriteWeekday]}` }));
-  const element = scene(FIELD.COBALT, SHAPE.BAR,
-    h('p', { class: 'kicker', text: 'The longest take' }),
+  return {
+    element: silentScene('scene-title',
+      h('p', { class: 'silent-kicker', text: 'Part I' }),
+      h('p', { class: 'intertitle', text: 'Before Claude' }),
+      h('p', { class: 'silent-line', text: `${formatMonth(before.start)} to ${formatMonth(before.end)}` }),
+      h('p', { class: 'silent-aside', text: after ? 'Our hero codes alone.' : 'Our hero codes alone. Still.' })),
+    duration: SCENE_MS.TITLE,
+  };
+}
+
+function partOneStatsScene(stats) {
+  const { before, unit } = stats;
+  if (!before) return null;
+  const number = h('p', { class: 'silent-big', text: '0' });
+  const facts = [
+    before.contributions && `Showed up ${formatPercent(before.contributions.activeShare)} of days`,
+    before.contributions && before.contributions.longestStreak > 1 && `Longest streak: ${before.contributions.longestStreak} days`,
+    `${formatRate(before.prs.perMonth)} pull requests merged a month`,
+    before.commits.sampleSize >= HOUR_SAMPLE_MIN && `Peak hour: ${formatHour(before.commits.peakHour)}`,
+  ].filter(Boolean);
+  const element = silentScene('scene-stats',
+    h('p', { class: 'silent-kicker', text: 'In those days' }),
     number,
-    h('p', { class: 'lede', text: contributions.longestStreak === 1 ? 'day, your longest streak' : 'days in a row, your longest streak' }),
-    h('ul', { class: 'facts' }, lines));
-  return { element, enter: () => countUp(number, contributions.longestStreak) };
+    h('p', { class: 'silent-line', text: `${unit} a week` }),
+    stats.timeline ? timeline({ before: stats.timeline.before, after: [] }, 'Activity before Claude') : null,
+    h('ul', { class: 'silent-facts' }, facts.map((fact) => h('li', { text: fact }))),
+    h('p', { class: 'silent-aside', text: stats.captions.partOne }));
+  return { element, duration: SCENE_MS.STATS, enter: () => countUp(number, pace(before, unit), formatRate) };
 }
 
-function clock(hours, peakHour) {
-  const max = Math.max(1, ...hours);
-  const root = svg('svg', { viewBox: '-120 -120 240 240', class: 'clock', role: 'img', 'aria-label': 'Commits by hour of day' });
-  root.append(svg('circle', { r: '34', class: 'clock-face' }));
-  hours.forEach((count, hour) => {
-    const length = 6 + (count / max) * 70;
-    const bar = svg('rect', {
-      x: '-4', y: String(-40 - length), width: '8', height: String(length), rx: '4',
-      transform: `rotate(${hour * 15})`, class: hour === peakHour ? 'clock-bar is-peak' : 'clock-bar', style: `--h:${hour}`,
-    });
-    root.append(bar);
-  });
-  for (const [hour, label] of [[0, '12a'], [6, '6a'], [12, '12p'], [18, '6p']]) {
-    const angle = (hour * 15 - 90) * (Math.PI / 180);
-    const text = svg('text', { x: String(Math.cos(angle) * 18), y: String(Math.sin(angle) * 18 + 4), class: 'clock-label' });
-    text.textContent = label;
-    root.append(text);
-  }
-  return root;
+function comingSoonScene() {
+  const element = silentScene('scene-soon',
+    h('p', { class: 'silent-kicker', text: 'Part II' }),
+    h('p', { class: 'intertitle', text: 'After Claude' }),
+    h('p', { class: 'silent-aside', text: 'Not filmed yet. It starts with your first commit co-written with Claude.' }),
+    h('p', { class: 'stamp', text: 'Coming soon' }));
+  return { element, duration: SCENE_MS.SOON };
 }
 
-function hoursScene(stats) {
-  if (stats.rhythm.peakHour === null || stats.commits.sampleSize < 5) return null;
-  const night = stats.rhythm.nightShare;
-  const element = scene(FIELD.TEAL, SHAPE.NONE,
-    h('p', { class: 'kicker', text: 'Call time' }),
-    clock(stats.commits.hours, stats.rhythm.peakHour),
-    h('p', { class: 'big medium', text: formatHour(stats.rhythm.peakHour) }),
-    h('p', { class: 'lede', text: `is when most of your commits land. ${formatPercent(night)} came after 10 pm.` }),
-    h('p', { class: 'footnote', text: `From ${stats.commits.sampleSize} of your ${YEAR} commits, in your time zone.` }));
-  return { element };
-}
-
-function aiScene(stats) {
-  if (stats.commits.total < 1) return null;
-  const { ai } = stats;
-  const number = h('p', { class: 'big', text: '0%' });
-  const max = Math.max(1, ...ai.byCoauthor.map((coauthor) => coauthor.count));
-  const bars = h('ul', { class: 'bars' }, ai.byCoauthor.map((coauthor) =>
-    h('li', {},
-      h('span', { class: 'bar-name', text: coauthor.name }),
-      h('span', { class: 'bar-track' }, h('span', { class: 'bar-fill', style: `--w:${(coauthor.count / max) * 100}%` })),
-      h('span', { class: 'bar-count', text: formatNumber(coauthor.count) }))));
-  const lede = ai.total > 0
-    ? `of your ${formatNumber(stats.commits.total)} commits credit an AI co-writer.`
-    : 'AI co-writers credited this year. Every line, yours.';
-  const element = scene(FIELD.BONE, SHAPE.SUN,
-    h('p', { class: 'kicker', text: 'Co-starring' }),
-    number,
-    h('p', { class: 'lede', text: lede }),
-    bars,
-    h('p', { class: 'footnote', text: 'Counted from Co-authored-by lines in public commits.' }));
-  return { element, enter: () => countUp(number, Math.round(ai.share * 100), (value) => `${value}%`) };
-}
-
-function shippingScene(stats) {
-  const cells = [
-    [stats.prs.merged, 'pull requests merged'],
-    [stats.prs.opened, 'pull requests opened'],
-    [stats.repos.created, 'new repos'],
-    [stats.repos.stars, 'stars on your repos'],
-  ];
-  const element = scene(FIELD.TOMATO, SHAPE.HALF,
-    h('p', { class: 'kicker', text: 'What made the final cut' }),
-    h('dl', { class: 'stat-grid' }, cells.map(([value, label]) => h('div', {}, h('dt', { text: label }), h('dd', { text: formatNumber(value) })))),
-    stats.repos.languages.length
-      ? h('p', { class: 'lede' }, 'Mostly in ', h('strong', { text: stats.repos.languages.map((language) => language.name).join(', ') }))
-      : null);
-  return { element };
-}
-
-function creditsScene(stats, onDone) {
-  const roll = h('div', { class: 'roll' },
-    stats.credits.map((line) => h('div', { class: 'credit' }, h('p', { class: 'credit-role', text: line.role }), h('p', { class: 'credit-name', text: line.name }))),
-    h('div', { class: 'credit-end' },
-      h('p', { class: 'credit-role', text: `@${stats.login} in` }),
-      h('p', { class: 'credit-title', text: stats.archetype.title }),
-      h('p', { class: 'credit-role', text: `${stats.archetype.genre[0].toUpperCase()}${stats.archetype.genre.slice(1)}, ${YEAR}` })));
-  const element = h('section', { class: 'scene field-ink scene-credits' }, roll);
+function twistScene(stats) {
+  const { claude, after } = stats;
+  if (!claude || !after) return comingSoonScene();
+  const color = h('div', { class: 'twist-color field-sunflower' },
+    h('p', { class: 'twist-kicker', text: 'Plot twist' }),
+    h('p', { class: 'twist-title', text: 'Claude joined the cast.' }),
+    h('p', { class: 'lede' }, 'First scene together: ', h('strong', { text: `“${claude.message}”` }), ` in ${claude.repo}.`),
+    stats.timeline ? timeline(stats.timeline, 'Activity before and after Claude joined') : null);
+  const element = h('section', { class: 'scene scene-twist', style: `--burst-delay:${TWIST_BURST_MS}ms` },
+    h('div', { class: 'twist-grey era-bc' }, frame(), h('p', { class: 'intertitle', text: `Then, on ${formatDay(claude.day)}…` }), grain()),
+    color);
   let timer = 0;
   return {
     element,
+    duration: SCENE_MS.TWIST,
     enter: () => {
-      roll.style.animation = 'none';
-      void roll.offsetHeight;
-      const distance = roll.scrollHeight + element.clientHeight;
-      const seconds = distance / CREDIT_ROLL_PX_PER_SECOND;
-      roll.style.setProperty('--roll-from', `${element.clientHeight}px`);
-      roll.style.setProperty('--roll-to', `${-roll.scrollHeight + element.clientHeight * 0.32}px`);
-      roll.style.animation = reducedMotion.matches ? 'none' : `roll ${seconds * 0.72}s linear forwards`;
       window.clearTimeout(timer);
-      if (!reducedMotion.matches) timer = window.setTimeout(onDone, seconds * 720 + 900);
+      timer = window.setTimeout(() => confetti(element), reducedMotion.matches ? 0 : TWIST_BURST_MS);
     },
     leave: () => window.clearTimeout(timer),
   };
 }
 
-export function buildScenes(stats, posterScene, goNext) {
-  return [
-    openingScene(stats),
-    contributionsScene(stats),
-    streakScene(stats),
-    hoursScene(stats),
-    aiScene(stats),
-    shippingScene(stats),
-    creditsScene(stats, goNext),
-    posterScene,
-  ].filter(Boolean);
+function coStarScene(stats) {
+  const { claude, after } = stats;
+  if (!claude || !after) return null;
+  const number = h('p', { class: 'big', text: '0' });
+  const element = colorScene(FIELD.PINK, 'scene-costar',
+    h('p', { class: 'part-label', text: 'Part II' }),
+    h('p', { class: 'era-title', text: 'After Claude' }),
+    h('p', { class: 'dates', text: `${formatMonth(after.start)} to today, ${formatNumber(after.length)} days` }),
+    number,
+    h('p', { class: 'lede', text: 'commits co-written with Claude' }),
+    stats.claudeShare !== null ? h('p', { class: 'caption', text: `${formatPercent(stats.claudeShare)} of everything you committed since.` }) : null);
+  return { element, duration: SCENE_MS.CO_STAR, enter: () => countUp(number, claude.total, formatInteger) };
 }
+
+function versusRow(label, value, max, className) {
+  return h('li', { class: className },
+    h('span', { class: 'vb-label', text: label }),
+    h('span', { class: 'vb-track' }, h('span', { class: 'vb-fill', style: `--w:${((value / max) * 100).toFixed(1)}%` })),
+    h('span', { class: 'vb-value', text: formatRate(value) }));
+}
+
+function multiplierScene(stats) {
+  const { before, after, unit, multiplier } = stats;
+  if (multiplier === null) return null;
+  const old = pace(before, unit);
+  const now = pace(after, unit);
+  const max = Math.max(old, now, Number.EPSILON);
+  const number = h('p', { class: 'big mega', text: formatMultiplier(1) });
+  const element = colorScene(FIELD.ELECTRIC, 'scene-multiplier',
+    number,
+    h('p', { class: 'lede', text: `${unit} a week, compared with before Claude` }),
+    h('ul', { class: 'versus-bars' }, versusRow('Before', old, max, 'is-before'), versusRow('After', now, max, 'is-after')),
+    h('p', { class: 'caption', text: stats.captions.pace }));
+  return {
+    element,
+    duration: SCENE_MS.MULTIPLIER,
+    enter: () => {
+      countUp(number, multiplier, formatMultiplier);
+      if (multiplier >= BIG_LEAP) confetti(element);
+    },
+  };
+}
+
+const winClass = (row, side) => {
+  if (row.winner === WINNER.TIE) return 'is-tie';
+  return row.winner === side ? 'is-win' : 'is-lose';
+};
+
+function matchupScene(stats) {
+  if (!stats.matchup.length) return null;
+  const element = colorScene(FIELD.MINT, 'scene-matchup',
+    h('p', { class: 'era-title small', text: 'Before vs after' }),
+    h('table', { class: 'matchup' },
+      h('thead', {}, h('tr', {},
+        h('th', { scope: 'col', class: 'measure-head', text: 'Measure' }),
+        h('th', { scope: 'col', class: 'col-before', text: 'Before' }),
+        h('th', { scope: 'col', class: 'col-after', text: 'After' }))),
+      h('tbody', {}, stats.matchup.map((row) => h('tr', {},
+        h('th', { scope: 'row', text: row.label }),
+        h('td', { class: winClass(row, WINNER.BEFORE) }, h('span', { text: row.before })),
+        h('td', { class: winClass(row, WINNER.AFTER) }, h('span', { text: row.after })))))),
+    h('p', { class: 'caption', text: stats.captions.matchup }));
+  return { element, duration: SCENE_MS.MATCHUP };
+}
+
+function clock(hours, peakHour, className) {
+  const max = Math.max(1, ...hours);
+  const root = svg('svg', { viewBox: '-100 -100 200 200', class: `clock ${className}`, 'aria-hidden': 'true' });
+  root.append(svg('circle', { r: '26', class: 'clock-face' }));
+  hours.forEach((count, hour) => {
+    const length = 5 + (count / max) * 62;
+    root.append(svg('rect', {
+      x: '-4', y: String(-32 - length), width: '8', height: String(length), rx: '4',
+      transform: `rotate(${hour * 15})`, class: hour === peakHour ? 'clock-bar is-peak' : 'clock-bar', style: `--h:${hour}`,
+    }));
+  });
+  return root;
+}
+
+function sleepScene(stats) {
+  if (!stats.captions.sleep) return null;
+  const old = stats.before.commits;
+  const now = stats.after.commits;
+  const element = colorScene(FIELD.TOMATO, 'scene-sleep',
+    h('p', { class: 'era-title small', text: 'Call time' }),
+    h('div', { class: 'clocks' },
+      h('figure', {}, clock(old.hours, old.peakHour, 'is-before'),
+        h('figcaption', {}, h('span', { text: 'Before' }), h('strong', { text: formatHour(old.peakHour) }))),
+      h('figure', {}, clock(now.hours, now.peakHour, 'is-after'),
+        h('figcaption', {}, h('span', { text: 'After' }), h('strong', { text: formatHour(now.peakHour) })))),
+    h('p', { class: 'caption', text: stats.captions.sleep }),
+    h('p', { class: 'footnote', text: `Peak hour from your latest ${old.sampleSize} and ${now.sampleSize} public commits in each part, in your time zone.` }));
+  return { element, duration: SCENE_MS.SLEEP };
+}
+
+export function buildScenes(stats, posterScene) {
+  return [openingScene, partOneTitleScene, partOneStatsScene, twistScene, coStarScene, multiplierScene, matchupScene, sleepScene]
+    .map((build) => build(stats))
+    .filter(Boolean)
+    .concat(posterScene);
+}
+
+const isControl = (target) => target instanceof Element && Boolean(target.closest('a, button, input'));
 
 export function playStory(stage, scenes, onExit) {
   let index = -1;
-  const progress = h('div', { class: 'progress', 'aria-hidden': 'true' }, scenes.map(() => h('span')));
+  let timer = 0;
+  let holdTimer = 0;
+  let startedAt = 0;
+  let remaining = 0;
+  let pressedAt = 0;
+  let paused = false;
+  const autoplay = !reducedMotion.matches;
+  const progress = h('div', { class: 'progress', 'aria-hidden': 'true' }, scenes.map(() => h('span', {}, h('i'))));
   const live = h('p', { class: 'visually-hidden', 'aria-live': 'polite' });
   const layer = h('div', { class: 'scenes' }, scenes.map((item) => item.element));
   stage.replaceChildren(layer, progress, live);
   stage.classList.add('is-playing');
+
+  function schedule(ms) {
+    window.clearTimeout(timer);
+    remaining = ms;
+    startedAt = performance.now();
+    if (autoplay && ms > 0) timer = window.setTimeout(() => show(index + 1), ms);
+  }
 
   function show(next) {
     if (next < 0 || next >= scenes.length || next === index) return;
@@ -226,17 +315,65 @@ export function playStory(stage, scenes, onExit) {
     }
     index = next;
     const current = scenes[index];
+    const duration = current.duration ?? DEFAULT_SCENE_MS;
     current.element.classList.add('is-active');
-    [...progress.children].forEach((bar, barIndex) => bar.classList.toggle('is-done', barIndex <= index));
+    [...progress.children].forEach((bar, barIndex) => {
+      bar.classList.toggle('is-done', barIndex < index || (barIndex === index && (!autoplay || duration === 0)));
+      bar.classList.toggle('is-current', barIndex === index && autoplay && duration > 0);
+      if (barIndex === index) {
+        bar.style.setProperty('--dur', `${duration}ms`);
+        const fill = bar.firstChild;
+        fill.style.animation = 'none';
+        void fill.offsetWidth;
+        fill.style.animation = '';
+      }
+    });
+    paused = false;
+    stage.classList.remove('is-paused');
     live.textContent = `Scene ${index + 1} of ${scenes.length}`;
-    if (current.opening) stage.classList.add('is-letterboxed');
     if (current.enter) current.enter();
+    schedule(duration);
   }
 
-  function onTap(event) {
-    if (event.target.closest('a, button, input')) return;
+  function pause() {
+    if (paused || remaining <= 0) return;
+    paused = true;
+    window.clearTimeout(timer);
+    remaining -= performance.now() - startedAt;
+    stage.classList.add('is-paused');
+  }
+
+  function resume() {
+    if (!paused) return;
+    paused = false;
+    stage.classList.remove('is-paused');
+    schedule(Math.max(MIN_RESUME_MS, remaining));
+  }
+
+  function onDown(event) {
+    if (isControl(event.target)) return;
+    pressedAt = performance.now();
+    window.clearTimeout(holdTimer);
+    holdTimer = window.setTimeout(pause, HOLD_MS);
+  }
+
+  function onUp(event) {
+    if (!pressedAt || isControl(event.target)) return;
+    window.clearTimeout(holdTimer);
+    const held = performance.now() - pressedAt;
+    pressedAt = 0;
+    if (held >= HOLD_MS) {
+      resume();
+      return;
+    }
     const rect = stage.getBoundingClientRect();
-    show(event.clientX - rect.left < rect.width * 0.3 ? index - 1 : index + 1);
+    show(event.clientX - rect.left < rect.width * BACK_ZONE ? index - 1 : index + 1);
+  }
+
+  function onCancel() {
+    window.clearTimeout(holdTimer);
+    pressedAt = 0;
+    resume();
   }
 
   function onKey(event) {
@@ -252,16 +389,29 @@ export function playStory(stage, scenes, onExit) {
     }
   }
 
-  function stop() {
-    stage.removeEventListener('click', onTap);
-    document.removeEventListener('keydown', onKey);
-    const current = scenes[index];
-    if (current && current.leave) current.leave();
-    stage.classList.remove('is-playing', 'is-letterboxed');
+  function onVisibility() {
+    if (document.hidden) pause();
+    else resume();
   }
 
-  stage.addEventListener('click', onTap);
+  function stop() {
+    window.clearTimeout(timer);
+    window.clearTimeout(holdTimer);
+    stage.removeEventListener('pointerdown', onDown);
+    stage.removeEventListener('pointerup', onUp);
+    stage.removeEventListener('pointercancel', onCancel);
+    document.removeEventListener('keydown', onKey);
+    document.removeEventListener('visibilitychange', onVisibility);
+    const current = scenes[index];
+    if (current && current.leave) current.leave();
+    stage.classList.remove('is-playing', 'is-paused');
+  }
+
+  stage.addEventListener('pointerdown', onDown);
+  stage.addEventListener('pointerup', onUp);
+  stage.addEventListener('pointercancel', onCancel);
   document.addEventListener('keydown', onKey);
+  document.addEventListener('visibilitychange', onVisibility);
   show(0);
   return { next: () => show(index + 1), stop };
 }
