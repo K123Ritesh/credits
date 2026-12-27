@@ -283,7 +283,7 @@ body {
   pointer-events: none;
 }
 
-.progress span { flex: 1; height: 3px; background: color-mix(in srgb, var(--bone) 35%, transparent); mix-blend-mode: difference; }
+.progress span { flex: 1; height: 3px; background: color-mix(in srgb, var(--bone) 40%, transparent); box-shadow: 0 0 0 1px rgb(23 19 14 / 0.25); }
 .progress span.is-done { background: var(--bone); }
 
 .stage::before,

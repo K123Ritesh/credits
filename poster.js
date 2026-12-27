@@ -14,8 +14,11 @@ const COLOR = Object.freeze({
 const DISPLAY = '"Big Shoulders Display"';
 const TEXT = '"Instrument Sans"';
 const TITLE_MAX_SIZE = 168;
-const TITLE_MIN_SIZE = 84;
-const TITLE_MAX_LINES = 4;
+const TITLE_MIN_SIZE = 72;
+const TITLE_LINE_HEIGHT = 0.98;
+const TITLE_TOP = 300;
+const BAND_TOP = HEIGHT - 300;
+const BELOW_TITLE = 300;
 
 function loadImage(url) {
   return new Promise((resolve) => {
@@ -44,11 +47,12 @@ function wrap(context, text, maxWidth) {
   return lines;
 }
 
-function fitTitle(context, text, maxWidth) {
+function fitTitle(context, text, maxWidth, maxHeight) {
   for (let size = TITLE_MAX_SIZE; size >= TITLE_MIN_SIZE; size -= 4) {
     context.font = `900 ${size}px ${DISPLAY}`;
     const lines = wrap(context, text, maxWidth);
-    if (lines.length <= TITLE_MAX_LINES && lines.every((line) => context.measureText(line).width <= maxWidth)) return { size, lines };
+    const fitsWidth = lines.every((line) => context.measureText(line).width <= maxWidth);
+    if (fitsWidth && lines.length * size * TITLE_LINE_HEIGHT <= maxHeight) return { size, lines };
   }
   context.font = `900 ${TITLE_MIN_SIZE}px ${DISPLAY}`;
   return { size: TITLE_MIN_SIZE, lines: wrap(context, text, maxWidth) };
@@ -80,25 +84,25 @@ export async function drawPoster(stats) {
   context.fillRect(0, 0, WIDTH, HEIGHT);
   context.fillStyle = COLOR.tomato;
   context.beginPath();
-  context.arc(WIDTH - 120, 250, 330, 0, Math.PI * 2);
+  context.arc(WIDTH - 150, 170, 300, 0, Math.PI * 2);
   context.fill();
   context.fillStyle = COLOR.cobalt;
-  context.fillRect(0, HEIGHT - 300, WIDTH, 300);
-  context.fillStyle = COLOR.ink;
-  context.fillRect(MARGIN, 520, 14, 330);
+  context.fillRect(0, BAND_TOP, WIDTH, HEIGHT - BAND_TOP);
 
+  const avatarX = WIDTH - MARGIN - 105;
+  const avatarY = 160;
   const avatar = await loadImage(stats.avatarUrl);
   if (avatar) {
     context.save();
     context.beginPath();
-    context.arc(WIDTH - 210, 220, 120, 0, Math.PI * 2);
+    context.arc(avatarX, avatarY, 105, 0, Math.PI * 2);
     context.clip();
-    context.drawImage(avatar, WIDTH - 330, 100, 240, 240);
+    context.drawImage(avatar, avatarX - 105, avatarY - 105, 210, 210);
     context.restore();
     context.strokeStyle = COLOR.ink;
     context.lineWidth = 10;
     context.beginPath();
-    context.arc(WIDTH - 210, 220, 120, 0, Math.PI * 2);
+    context.arc(avatarX, avatarY, 105, 0, Math.PI * 2);
     context.stroke();
   }
 
@@ -107,24 +111,29 @@ export async function drawPoster(stats) {
   context.font = `600 42px ${TEXT}`;
   context.fillText(`@${stats.login} in`, MARGIN, 150);
 
-  const titleWidth = WIDTH - MARGIN * 2 - 40;
-  const { size, lines } = fitTitle(context, stats.archetype.title.toUpperCase(), titleWidth);
+  const titleWidth = WIDTH - MARGIN * 2;
+  const maxTitleHeight = BAND_TOP - 40 - TITLE_TOP - BELOW_TITLE;
+  const { size, lines } = fitTitle(context, stats.archetype.title.toUpperCase(), titleWidth, maxTitleHeight);
   context.font = `900 ${size}px ${DISPLAY}`;
-  const lineHeight = size * 1.02;
-  const titleTop = Math.max(260, 500 - lines.length * lineHeight * 0.5);
-  lines.forEach((line, index) => context.fillText(line, MARGIN, titleTop + lineHeight * (index + 1) - size * 0.18));
+  const lineHeight = size * TITLE_LINE_HEIGHT;
+  lines.forEach((line, index) => context.fillText(line, MARGIN, TITLE_TOP + lineHeight * (index + 1) - size * 0.14));
+  const titleBottom = TITLE_TOP + lineHeight * lines.length;
 
+  const genreY = titleBottom + 60;
+  const valueY = genreY + 140;
+  const labelY = valueY + 44;
+  context.fillRect(MARGIN, genreY - 38, 12, labelY - genreY + 50);
   context.font = `italic 400 34px ${TEXT}`;
-  context.fillText(`${stats.archetype.genre[0].toUpperCase()}${stats.archetype.genre.slice(1)}, ${YEAR}`, MARGIN + 44, 600);
+  context.fillText(`${stats.archetype.genre[0].toUpperCase()}${stats.archetype.genre.slice(1)}, ${YEAR}`, MARGIN + 40, genreY);
 
   const cells = statCells(stats);
-  const cellWidth = (WIDTH - MARGIN * 2 - 44) / cells.length;
+  const cellWidth = (WIDTH - MARGIN * 2 - 40) / cells.length;
   cells.forEach(([value, label], index) => {
-    const x = MARGIN + 44 + cellWidth * index;
-    context.font = `900 112px ${DISPLAY}`;
-    context.fillText(value, x, 790);
+    const x = MARGIN + 40 + cellWidth * index;
+    context.font = `900 104px ${DISPLAY}`;
+    context.fillText(value, x, valueY);
     context.font = `600 30px ${TEXT}`;
-    context.fillText(label, x, 836);
+    context.fillText(label, x, labelY);
   });
 
   context.fillStyle = COLOR.bone;

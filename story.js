@@ -240,7 +240,7 @@ export function playStory(stage, scenes, onExit) {
   }
 
   function onKey(event) {
-    if (event.target.closest('input')) return;
+    if (event.target instanceof Element && event.target.closest('input, textarea')) return;
     if (event.key === 'ArrowRight' || event.key === ' ') {
       event.preventDefault();
       show(index + 1);
